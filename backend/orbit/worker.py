@@ -31,6 +31,7 @@ from orbit.engine import Engine
 from orbit.logging_setup import setup_logging
 from orbit.market_calendar import DUBAI, MarketCalendar, now_utc, xnys_calendar
 from orbit.heartbeat import Heartbeat
+from orbit.keep_awake import KeepAwake
 from orbit.notify import build_senders, dispatch_outbox, emit
 
 log = logging.getLogger("orbit.worker")
@@ -231,6 +232,7 @@ def main() -> int:
     research = NightlyResearch(settings, db, engine.cal) if engine.broker is not None else None
     sender = build_senders(settings)  # {channel: sender}; empty when no channel is configured
     hb = Heartbeat(settings)
+    awake = KeepAwake()
     with db.session() as s:
         emit(s, "worker_started", "info", "Trading worker started",
              f"Worker {owner} started at {now_utc().astimezone(DUBAI):%Y-%m-%d %H:%M} Dubai. Broker: {'Alpaca PAPER' if engine.broker else 'not configured (no trading)'}.",
@@ -242,6 +244,10 @@ def main() -> int:
         while not stop["flag"]:
             now = now_utc()
             heartbeat(db, owner, now)
+            try:
+                awake.update(engine.cal, now)
+            except Exception as exc:  # noqa: BLE001 - keeping the computer awake must never stop trading
+                log.warning("keep-awake step failed: %s", exc)
             tick_ok = False
             try:
                 ctx = engine.tick(now)
@@ -299,6 +305,7 @@ def main() -> int:
         if sender:
             with db.session() as s:
                 dispatch_outbox(s, sender, now_utc())
+        awake.release()
         release_lease(db, owner)
         flock.release()
         log.info("Worker stopped cleanly.")
