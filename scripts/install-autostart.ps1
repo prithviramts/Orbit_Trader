@@ -3,10 +3,12 @@
 # Remove it with .\scripts\uninstall-autostart.ps1
 . "$PSScriptRoot\_common.ps1"
 $TaskName = "Orbit Trading Lab"
-$script = Join-Path $PSScriptRoot "ensure-running.ps1"
-$ps = (Get-Command powershell.exe).Source
-$action = New-ScheduledTaskAction -Execute $ps -WorkingDirectory $Root `
-  -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$script`""
+# Goes through pythonw.exe so that no window flashes up every 10 minutes.
+$script = Join-Path $PSScriptRoot "ensure-running-hidden.pyw"
+$pyw = Get-Command pythonw.exe -All -ErrorAction SilentlyContinue | Where-Object Source -notlike "*\WindowsApps\*" |
+  Select-Object -First 1 -ExpandProperty Source
+if (-not $pyw) { throw "pythonw.exe not found. Install Python and make sure it is on PATH." }
+$action = New-ScheduledTaskAction -Execute $pyw -WorkingDirectory $Root -Argument "`"$script`""
 $user = "$env:USERDOMAIN\$env:USERNAME"
 $atLogon = New-ScheduledTaskTrigger -AtLogOn -User $user
 $atLogon.Delay = "PT1M"  # give the network a minute after login
